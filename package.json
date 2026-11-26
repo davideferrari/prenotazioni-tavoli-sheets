@@ -1,6 +1,6 @@
 {
   "name": "prenotazioni-tavoli-sheets",
-  "version": "2.0.0",
+  "version": "0.0.1",
   "description": "Gestione prenotazioni tavoli su Google Sheets + Apps Script, per qualsiasi planimetria.",
   "private": true,
   "license": "MIT",

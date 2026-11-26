@@ -60,4 +60,4 @@ r7    61   62
 
 Sala Ballo → Sala Chiosco → Sala Esterna. Dentro ogni sala si applica il best-fit. I tavoli accessibili si usano per gli altri gruppi solo quando tutto il resto è pieno.
 
-Questa configurazione riproduce esattamente il comportamento della versione 1.x, dove la planimetria era scritta nel codice: grafo delle adiacenze e assegnazioni sono identici.
+Questa configurazione riproduce esattamente il comportamento della versione originale del progetto, dove la planimetria era scritta nel codice: grafo delle adiacenze e assegnazioni sono identici.
