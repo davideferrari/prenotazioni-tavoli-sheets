@@ -1,198 +1,17 @@
 // ============================================================
-// CONFIGURAZIONE - PLANIMETRIA FESTA (62 tavoli, 3 sale)
-// Geometria: 33 (Sala Ballo) + 15 (Sala Chiosco) + 14 (Sala Esterna) = 62
+// GESTIONE PRENOTAZIONI TAVOLI
+// Logica di assegnazione, form, dashboard e planimetria.
+// La geometria (sale, tavoli, adiacenze, posti) arriva da Layout.gs.
 // ============================================================
 const SHEET_TAVOLI = 'TAVOLI';
 const SHEET_PRENOTAZIONI = 'PRENOTAZIONI';
 const SHEET_DASHBOARD = 'DASHBOARD';
 const SHEET_PLANIMETRIA = 'PLANIMETRIA';
 const SHEET_ISTRUZIONI = 'ISTRUZIONI';
-const POSTI_PER_TAVOLO = 8;
 
-const ZONA_SALA_BALLO = 'Sala Ballo';
-const ZONA_SALA_CHIOSCO = 'Sala Chiosco';
-const ZONA_SALA_ESTERNA = 'Sala Esterna';
-
-/** Tavoli 39-41: fila Chiosco sinistra (accesso disabili). */
-const TAVOLI_ACCESSIBILI = [39, 40, 41];
-
-/** Priorità riempimento: 0 = Ballo, 1 = Chiosco, 2 = Esterna (solo se stessa scelta altrimenti). */
-function prioritaRiempimentoNumeroTavolo_(num) {
-  if (num >= 1 && num <= 33) return 0;
-  if (num >= 34 && num <= 48) return 1;
-  if (num >= 49 && num <= 62) return 2;
-  return 99;
-}
-
-/**
- * Adiacenza = tavoli attaccati in orizzontale nella stessa fila o in verticale tra file
- * (blocchi separati da corridoi / muri non sono collegati; le tre sale non sono tra loro adiacenti).
- */
-function buildAdiacenzaFesta_() {
-  var adj = {};
-  function edge(a, b) {
-    if (!adj[a]) adj[a] = [];
-    if (!adj[b]) adj[b] = [];
-    if (adj[a].indexOf(b) === -1) adj[a].push(b);
-    if (adj[b].indexOf(a) === -1) adj[b].push(a);
-  }
-
-  var r;
-  // --- Sala Ballo sinistra: 6 file x 3 tavoli (1-18) ---
-  for (r = 0; r < 6; r++) {
-    var b = r * 3 + 1;
-    edge(b, b + 1);
-    edge(b + 1, b + 2);
-    if (r < 5) {
-      edge(b, b + 3);
-      edge(b + 1, b + 4);
-      edge(b + 2, b + 5);
-    }
-  }
-
-  // --- Sala Ballo destra (19-33) ---
-  edge(19, 20);
-  edge(20, 21);
-  edge(22, 23);
-  edge(23, 24);
-  edge(25, 26);
-  edge(27, 28);
-  edge(29, 30);
-  edge(31, 32);
-  edge(32, 33);
-  edge(19, 22);
-  edge(20, 23);
-  edge(21, 24);
-  edge(22, 25);
-  edge(23, 26);
-  edge(25, 27);
-  edge(26, 28);
-  edge(27, 29);
-  edge(28, 30);
-  edge(29, 31);
-  edge(30, 32);
-
-  // --- Sala Chiosco (34-48): fila 5 in basso (solo tra loro) + tre file superiori (collegate tra loro), senza archi basso↔alto ---
-  edge(34, 35);
-  edge(35, 36);
-  edge(36, 37);
-  edge(37, 38);
-  edge(39, 40);
-  edge(40, 41);
-  edge(42, 43);
-  edge(43, 44);
-  edge(45, 46);
-  edge(46, 47);
-  edge(47, 48);
-  edge(41, 42);
-  edge(44, 45);
-
-  // --- Sala Esterna (49-62): 7 file x 2 tavoli ---
-  for (r = 0; r < 7; r++) {
-    var a = 49 + r * 2;
-    edge(a, a + 1);
-    if (r < 6) {
-      edge(a, a + 2);
-      edge(a + 1, a + 3);
-    }
-  }
-
-  return adj;
-}
-
-var ADIACENZA_TAVOLI = buildAdiacenzaFesta_();
-
-function buildMappaPlanimetriaFesta_() {
-  var m = [];
-  var lane;
-  var rightNums = [
-    [19, 20, 21],
-    [22, 23, 24],
-    [25, 26],
-    [27, 28],
-    [29, 30],
-    [31, 32, 33]
-  ];
-  /** Blocco dx dopo un solo corridoio in G (col 7): tavoli da col 8 in poi (H, J, L, …). */
-  var rightCols = [
-    [8, 10, 12],
-    [8, 10, 12],
-    [8, 10],
-    [8, 10],
-    [8, 10],
-    [8, 10, 12]
-  ];
-  for (var lane = 0; lane < 6; lane++) {
-    var top = 4 + lane * 3;
-    var base = 1 + lane * 3;
-    m.push({ tavolo: base, row: top, col: 1, sezione: ZONA_SALA_BALLO });
-    m.push({ tavolo: base + 1, row: top, col: 3, sezione: ZONA_SALA_BALLO });
-    m.push({ tavolo: base + 2, row: top, col: 5, sezione: ZONA_SALA_BALLO });
-    var rn = rightNums[lane];
-    var rc = rightCols[lane];
-    for (var i = 0; i < rn.length; i++) {
-      m.push({ tavolo: rn[i], row: top, col: rc[i], sezione: ZONA_SALA_BALLO });
-    }
-  }
-
-  /**
-   * Sala Chiosco: tre file verticali (3 | col sep | 3 | col sep | 4), riga separatrice,
-   * sotto fila orizzontale di 5 tavoli adiacenti (34-38).
-   */
-  var chVertTop = 24;
-  var sepCol1 = 3;
-  var sepCol2 = 6;
-  var u1 = [39, 40, 41];
-  var u2 = [42, 43, 44];
-  var u3 = [45, 46, 47, 48];
-  var j2;
-  for (j2 = 0; j2 < 3; j2++) {
-    m.push({ tavolo: u1[j2], row: chVertTop + j2 * 3, col: 1, sezione: ZONA_SALA_CHIOSCO });
-  }
-  for (j2 = 0; j2 < 3; j2++) {
-    m.push({ tavolo: u2[j2], row: chVertTop + j2 * 3, col: sepCol1 + 1, sezione: ZONA_SALA_CHIOSCO });
-  }
-  for (j2 = 0; j2 < 4; j2++) {
-    m.push({ tavolo: u3[j2], row: chVertTop + j2 * 3, col: sepCol2 + 1, sezione: ZONA_SALA_CHIOSCO });
-  }
-
-  var chHoriTop = 37;
-  var chBot = [34, 35, 36, 37, 38];
-  var chBotC = [1, 3, 5, 7, 9];
-  for (var j = 0; j < 5; j++) {
-    m.push({ tavolo: chBot[j], row: chHoriTop, col: chBotC[j], sezione: ZONA_SALA_CHIOSCO });
-  }
-
-  /** Sala Esterna: prime colonne (stessa geometria 7x2), sotto il Chiosco. */
-  var topE = 42;
-  for (lane = 0; lane < 7; lane++) {
-    top = topE + lane * 3;
-    var t0 = 49 + lane * 2;
-    m.push({ tavolo: t0, row: top, col: 1, sezione: ZONA_SALA_ESTERNA });
-    m.push({ tavolo: t0 + 1, row: top, col: 3, sezione: ZONA_SALA_ESTERNA });
-  }
-  return m;
-}
-
-var MAPPA_TAVOLI = buildMappaPlanimetriaFesta_();
-
-var TOTALE_TAVOLI = 62;
-
-function generaRigheTavoliFesta_() {
-  var rows = [];
-  var n;
-  for (n = 1; n <= 33; n++) {
-    rows.push([ZONA_SALA_BALLO, n, POSTI_PER_TAVOLO, 0, POSTI_PER_TAVOLO, 'No', 'Libero']);
-  }
-  for (n = 34; n <= 48; n++) {
-    var acc = (n >= 39 && n <= 41) ? 'Si' : 'No';
-    rows.push([ZONA_SALA_CHIOSCO, n, POSTI_PER_TAVOLO, 0, POSTI_PER_TAVOLO, acc, 'Libero']);
-  }
-  for (n = 49; n <= 62; n++) {
-    rows.push([ZONA_SALA_ESTERNA, n, POSTI_PER_TAVOLO, 0, POSTI_PER_TAVOLO, 'No', 'Libero']);
-  }
-  return rows;
-}
+const COLORE_LIBERO = '#b7e1cd';
+const COLORE_PARZIALE = '#fce8b2';
+const COLORE_PIENO = '#f4c7c3';
 
 /** Colonna 1-based -> A, B, ..., Z, AA, ... */
 function colIndexToLetter_(col) {
@@ -217,50 +36,78 @@ function rangeA1FromDims_(row, col, numRows, numCols) {
 // MENU PERSONALIZZATO
 // ============================================================
 function onOpen() {
-  SpreadsheetApp.getUi()
-    .createMenu('\u{1F3AA} Gestione Fiera')
-    .addItem('Nuova Prenotazione', 'mostraFormPrenotazione')
-    .addItem('Modifica Prenotazione', 'mostraFormModifica')
-    .addItem('Trova Prenotazione', 'mostraFormRicerca')
-    .addItem('Cancella Prenotazione', 'mostraFormCancellazione')
-    .addItem('Sposta Prenotazione', 'mostraFormSpostamento')
+  var ui = SpreadsheetApp.getUi();
+  var configurazione = ui.createMenu('Configurazione')
+    .addItem('Crea fogli di configurazione', 'creaFogliConfigurazione')
+    .addItem('Aggiungi blocco di tavoli…', 'mostraGeneratoreBlocco')
+    .addItem('Verifica configurazione', 'verificaConfigurazione')
+    .addItem('Applica layout (mantiene le prenotazioni)', 'applicaLayout')
     .addSeparator()
-    .addItem('Consolida tavoli parziali (manuale)', 'ottimizzaTavoli')
-    .addItem('Aggiorna Dashboard', 'aggiornaDashboard')
+    .addItem('Carica esempio: Festa della cicoria', 'caricaEsempioFestaCicoria')
+    .addItem('Carica esempio: Ristorante', 'caricaEsempioRistorante')
     .addSeparator()
-    .addItem('Inizializza Sistema', 'inizializzaSistema')
+    .addItem('Inizializza sistema (azzera prenotazioni)', 'inizializzaSistema');
+  var strumenti = ui.createMenu('Strumenti')
+    .addItem('Test guidato sulla planimetria', 'mostraTestGuidatoPlanimetria')
+    .addItem('Esegui test automatici', 'eseguiTestDaMenu')
+    .addItem('Ripara colonna Tavolo (multi-tavolo)', 'riparaColonnaTavolo');
+  ui.createMenu('\u{1F37D}️ Prenotazioni')
+    .addItem('Nuova prenotazione', 'mostraFormPrenotazione')
+    .addItem('Modifica prenotazione', 'mostraFormModifica')
+    .addItem('Trova prenotazione', 'mostraFormRicerca')
+    .addItem('Cancella prenotazione', 'mostraFormCancellazione')
+    .addItem('Sposta prenotazione', 'mostraFormSpostamento')
     .addSeparator()
-    .addItem('Test guidato planimetria (sidebar)', 'mostraTestGuidatoPlanimetria')
+    .addItem('Consolida tavoli parziali', 'ottimizzaTavoli')
+    .addItem('Aggiorna dashboard e planimetria', 'aggiornaVisualizzazioni')
+    .addSeparator()
+    .addSubMenu(configurazione)
+    .addSubMenu(strumenti)
     .addToUi();
+}
+
+function aggiornaVisualizzazioni() {
+  aggiornaDashboard();
+  aggiornaPlanimetria();
 }
 
 // ============================================================
 // INIZIALIZZAZIONE
 // ============================================================
 
-/** Modale foglio (stile coerente con conferme nativa): avviso in grassetto + pulsanti. */
-function getHtmlModaleInizializzaSistema_() {
+function escapeHtml_(s) {
+  return String(s)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+/** Modale di conferma (dialog sul foglio): riepilogo layout + avviso in grassetto. */
+function getHtmlModaleInizializzaSistema_(layout) {
+  var saleHtml = layout.sale
+    .map(function(s) { return '<li>' + escapeHtml_(descrizioneSala_(s)) + '</li>'; })
+    .join('');
   return (
     '<!DOCTYPE html><html><head><base target="_top"><meta charset="utf-8">'
     + '<style>'
     + 'body { font-family: Roboto, Arial, sans-serif; padding: 20px; margin: 0; font-size: 14px; line-height: 1.5; color: #202124; }'
     + 'h2 { font-size: 16px; font-weight: 500; margin: 0 0 12px; color: #202124; }'
-    + 'p { margin: 0 0 10px; }'
+    + 'p { margin: 0 0 10px; } ul { margin: 0 0 10px; padding-left: 20px; font-size: 13px; }'
     + '.att { font-weight: 700; color: #b06000; margin: 12px 0; }'
     + '.azioni { margin-top: 20px; text-align: right; }'
     + 'button { font-size: 14px; padding: 8px 16px; border-radius: 4px; cursor: pointer; margin-left: 8px; }'
     + '.sec { background: #fff; border: 1px solid #dadce0; color: #1a73e8; }'
     + '.pri { background: #1a73e8; border: 1px solid #1a73e8; color: #fff; }'
     + '</style></head><body>'
-    + '<h2>Inizializzazione</h2>'
-    + '<p>Questo creerà <strong>' +
-    TOTALE_TAVOLI +
-    '</strong> tavoli (planimetria festa).</p>'
-    + '<p class="att">ATTENZIONE SE CLICCHI SI CANCELLI TUTTE LE PRENOTAZIONI E LE PERDI PER SEMPRE</p>'
-    + '<p>I dati esistenti verranno sovrascritti. Continuare?</p>'
+    + '<h2>' + escapeHtml_(layout.evento) + '</h2>'
+    + '<p>Verranno creati <strong>' + layout.tavoli.length + '</strong> tavoli (<strong>' + layout.totalePosti + '</strong> posti):</p>'
+    + '<ul>' + saleHtml + '</ul>'
+    + '<p class="att">Attenzione: tutte le prenotazioni esistenti verranno cancellate definitivamente.</p>'
+    + '<p>Per cambiare il layout senza perdere le prenotazioni usa invece "Applica layout". Continuare?</p>'
     + '<div class="azioni">'
     + '<button type="button" class="sec" onclick="google.script.host.close()">No</button>'
-    + '<button type="button" class="pri" onclick="prosegui()">Sì</button>'
+    + '<button type="button" class="pri" onclick="prosegui()">Sì, inizializza</button>'
     + '</div>'
     + '<script>'
     + 'function prosegui() {'
@@ -272,26 +119,26 @@ function getHtmlModaleInizializzaSistema_() {
 }
 
 function inizializzaSistema() {
-  const html = HtmlService.createHtmlOutput(getHtmlModaleInizializzaSistema_()).setWidth(520).setHeight(320);
-  SpreadsheetApp.getUi().showModalDialog(html, 'Inizializzazione');
+  var ui = SpreadsheetApp.getUi();
+  var layout;
+  try {
+    layout = ricaricaLayoutDaFogli_();
+  } catch (e) {
+    ui.alert('Configurazione mancante o non valida', e.message, ui.ButtonSet.OK);
+    return;
+  }
+  var altezza = Math.min(560, 300 + layout.sale.length * 24);
+  var html = HtmlService.createHtmlOutput(getHtmlModaleInizializzaSistema_(layout)).setWidth(560).setHeight(altezza);
+  ui.showModalDialog(html, 'Inizializzazione');
 }
 
 function inizializzaSistemaEsegue() {
+  var layout = ricaricaLayoutDaFogli_();
   SpreadsheetApp.getActive().toast('Inizializzazione in corso…', 'Prenotazioni', 5);
   const ss = SpreadsheetApp.getActiveSpreadsheet();
 
   // --- FOGLIO TAVOLI ---
-  let sheetTavoli = ss.getSheetByName(SHEET_TAVOLI);
-  if (!sheetTavoli) sheetTavoli = ss.insertSheet(SHEET_TAVOLI);
-  sheetTavoli.clear();
-
-  const headers = ['Zona', 'N. Tavolo', 'Posti Totali', 'Posti Occupati', 'Posti Liberi', 'Accessibile Disabili', 'Stato'];
-  sheetTavoli.getRange(1, 1, 1, headers.length).setValues([headers]).setFontWeight('bold');
-
-  const tavoli = generaRigheTavoliFesta_();
-
-  sheetTavoli.getRange(2, 1, tavoli.length, tavoli[0].length).setValues(tavoli);
-  applicaFormattazioneCondizionale_(sheetTavoli);
+  scriviFoglioTavoli_(ss, layout);
 
   // --- FOGLIO PRENOTAZIONI ---
   let sheetPren = ss.getSheetByName(SHEET_PRENOTAZIONI);
@@ -299,6 +146,7 @@ function inizializzaSistemaEsegue() {
   sheetPren.clear();
   const headersPren = ['ID', 'Nome', 'Telefono', 'N. Persone', 'Disabili', 'Tavolo', 'Zona', 'Data Prenotazione', 'Stato', 'Note'];
   sheetPren.getRange(1, 1, 1, headersPren.length).setValues([headersPren]).setFontWeight('bold');
+  sheetPren.setFrozenRows(1);
   formattaColonnaTavoloComeTesto_(sheetPren);
   PropertiesService.getDocumentProperties().setProperty('FMT_TAVOLO_TXT_V1', '1');
 
@@ -307,147 +155,124 @@ function inizializzaSistemaEsegue() {
   aggiornaPlanimetria();
   creaFoglioIstruzioni_();
 
-  SpreadsheetApp.getUi().alert(
-    'Sistema inizializzato',
-    'Sistema inizializzato con ' +
-      TOTALE_TAVOLI +
-      ' tavoli.\n\n' +
-      'Sala Ballo: 1-33 | Chiosco: 34-48 (39-41 accessibili) | Esterna: 49-62\n\n' +
-      'Totale posti: ' +
-      TOTALE_TAVOLI * POSTI_PER_TAVOLO,
-    SpreadsheetApp.getUi().ButtonSet.OK
-  );
+  SpreadsheetApp.getUi().alert('Sistema inizializzato', testoRiepilogoLayout_(layout), SpreadsheetApp.getUi().ButtonSet.OK);
 }
 
 // ============================================================
-// FOGLIO ISTRUZIONI
+// FOGLIO ISTRUZIONI (generato dal layout)
 // ============================================================
+function righeIstruzioni_(layout) {
+  var max = layout.maxPosti;
+  var capienzaUniforme = layout.tavoli.every(function(t) { return t.posti === max; });
+  var ordineSale = layout.sale.map(function(s) { return s.nome; }).join(' > ');
+  var esempioGruppo = max + Math.max(1, Math.floor(max / 2));
+
+  var righe = [
+    ['ISTRUZIONI - ' + layout.evento.toUpperCase()],
+    [''],
+    ['PLANIMETRIA E NUMERAZIONE TAVOLI (' + layout.tavoli.length + ' tavoli, ' + layout.totalePosti + ' posti)']
+  ];
+  layout.sale.forEach(function(s) {
+    var r = descrizioneSala_(s) + '.';
+    if (s.descrizione) r += ' ' + s.descrizione + '.';
+    righe.push([r]);
+  });
+  righe.push(['La geometria è definita nei fogli SALE e LAYOUT: per modificarla aggiorna quei fogli e usa "Applica layout".']);
+  righe.push(['Due tavoli della stessa sala sono adiacenti se occupano celle confinanti nella griglia del foglio LAYOUT o se sono uniti da un "collegamento extra".']);
+  righe.push(['']);
+  righe.push(['PRIORITA DI RIEMPIMENTO']);
+  righe.push(['Le sale vengono riempite in quest\'ordine: ' + ordineSale + ' (colonna Priorità del foglio SALE).']);
+  righe.push(['All\'interno della stessa sala vale la logica "best-fit": minor spreco di posti (residuo minimo dopo l\'inserimento).']);
+  righe.push(['']);
+  righe.push(['REGOLA 1: CAPACITA TAVOLI']);
+  righe.push([capienzaUniforme ? 'Ogni tavolo ha ' + max + ' posti a sedere.' : 'I posti variano per tavolo (colonna "Posti" del foglio LAYOUT); il tavolo più grande ne ha ' + max + '.']);
+  righe.push(['Un gruppo che entra in un tavolo viene messo su un solo tavolo; se nessun tavolo ha abbastanza posti liberi, su 2+ tavoli adiacenti.']);
+  righe.push(['Oltre ' + max + ' persone servono sempre più tavoli adiacenti (multi-tavolo).']);
+  righe.push(['']);
+  righe.push(['REGOLA 2: TAVOLI ACCESSIBILI']);
+  if (layout.accessibili.length) {
+    righe.push(['Tavoli accessibili: ' + intervalliTavoli_(layout.accessibili) + '.']);
+  } else {
+    righe.push(['Nessun tavolo è segnato come accessibile: le prenotazioni con disabili non possono essere accettate.']);
+  }
+  righe.push(['Se una prenotazione NON ha persone disabili, il sistema NON usa i tavoli accessibili,']);
+  righe.push(['a meno che tutti gli altri tavoli siano pieni (ultima risorsa).']);
+  righe.push(['Se una prenotazione HA persone disabili, il sistema assegna SOLO tavoli accessibili.']);
+  righe.push(['Le persone disabili assegnate a tavoli accessibili NON vengono MAI spostate']);
+  righe.push(['in tavoli non accessibili, nemmeno durante la riorganizzazione automatica.']);
+  righe.push(['']);
+  righe.push(['REGOLA 3: ASSEGNAZIONE BEST-FIT E PRIORITA SALA']);
+  righe.push(['Dopo aver rispettato la priorità delle sale, il sistema sceglie il tavolo con il minor numero']);
+  righe.push(['di posti residui dopo l\'inserimento. Questo riempie prima i tavoli già parzialmente']);
+  righe.push(['occupati, evitando di sprecare tavoli vuoti per gruppi piccoli.']);
+  righe.push(['Esempio: se un tavolo ha 3 posti liberi e arriva un gruppo di 3, quello è il tavolo ideale.']);
+  righe.push(['']);
+  righe.push(['REGOLA 4: PRENOTAZIONI MULTI-TAVOLO']);
+  righe.push(['Per i gruppi grandi il sistema cerca un blocco di tavoli adiacenti con abbastanza posti liberi totali.']);
+  righe.push(['Esempio: ' + esempioGruppo + ' persone richiedono almeno 2 tavoli vicini.']);
+  righe.push(['Il gruppo riempie i tavoli nell\'ordine scritto (es. 1;2;3): prima il primo tavolo, poi il secondo, ecc.']);
+  righe.push(['Non si salta un tavolo pieno per sedere solo sui successivi (non sarebbero un blocco unico).']);
+  righe.push(['Se due prenotazioni risultano incompatibili, i conteggi mostrano un overflow (es. ' + (max + 1) + '/' + max + '): serve spostare una prenotazione.']);
+  righe.push(['Nel foglio PRENOTAZIONI, più tavoli si scrivono con punto e virgola (es. 2;3), mai con virgola:']);
+  righe.push(['con il locale italiano "1,2" diventa il numero 1,2 e i conteggi risultano sbagliati.']);
+  righe.push(['']);
+  righe.push(['REGOLA 5: AUTO-RIORGANIZZAZIONE']);
+  righe.push(['Se nessun tavolo (o blocco di tavoli) ha abbastanza posti liberi, il sistema tenta']);
+  righe.push(['automaticamente di spostare prenotazioni esistenti per liberare spazio:']);
+  righe.push(['- Singolo tavolo: sposta prenotazioni piccole per liberare un tavolo intero.']);
+  righe.push(['- Multi-tavolo: sposta prenotazioni (anche multi-tavolo) per liberare un blocco adiacente adatto.']);
+  righe.push(['- Riordino: per prenotazioni già su più tavoli (es. 3;4) può invertire l\'ordine (4;3)']);
+  righe.push(['  o spostare un piccolo gruppo per evitare di superare la capienza di un tavolo.']);
+  righe.push(['Lo spostamento avviene SOLO se tutte le persone spostate trovano posto e i disabili restano su tavoli accessibili.']);
+  righe.push(['L\'operatore viene informato nel messaggio di conferma degli spostamenti effettuati.']);
+  righe.push(['']);
+  righe.push(['REGOLA 6: CONSOLIDAMENTO MANUALE']);
+  righe.push(['Dal menu "Consolida tavoli parziali" il sistema propone spostamenti per liberare tavoli interi;']);
+  righe.push(['l\'operatore può accettare o rifiutare la proposta.']);
+  righe.push(['']);
+  righe.push(['REGOLA 7: VERIFICA DISPONIBILITA']);
+  righe.push(['Prima di prenotare l\'operatore può verificare se c\'è posto. Il sistema risponde con:']);
+  righe.push(['- VERDE: posto disponibile direttamente']);
+  righe.push(['- GIALLO: posto disponibile ottimizzando i tavoli (con spostamenti automatici)']);
+  righe.push(['- ROSSO: impossibile accettare la prenotazione']);
+  righe.push(['']);
+  righe.push(['REGOLA 8: MODIFICA PRENOTAZIONE']);
+  righe.push(['Cerca la prenotazione per ID oppure per nome + numero persone; se ci sono omonimi usa l\'ID.']);
+  righe.push(['Si possono modificare persone, telefono, disabili e note. Se il tavolo attuale non basta più,']);
+  righe.push(['o se serve un tavolo accessibile, il sistema riassegna automaticamente la prenotazione.']);
+  return righe;
+}
+
 function creaFoglioIstruzioni_() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   let sheet = ss.getSheetByName(SHEET_ISTRUZIONI);
   if (!sheet) sheet = ss.insertSheet(SHEET_ISTRUZIONI);
   sheet.clear();
 
-  const righe = [
-    ['ISTRUZIONI - COME FUNZIONA IL SISTEMA DI PRENOTAZIONI'],
-    [''],
-    ['PLANIMETRIA E NUMERAZIONE TAVOLI (62 tavoli totali)'],
-    ['Totale geometrico dalla planimetria: 33 (Sala Ballo) + 15 (Sala Chiosco) + 14 (Sala Esterna) = 62.'],
-    ['Sala Ballo = tavoli 1-33: blocco sinistro 6 file x 3 tavoli orizzontali (1-18); passaggio; blocco destro 6 file con 3+3+2+2+2+3 tavoli (19-33).'],
-    ['Sala Chiosco = tavoli 34-48: sopra tre file verticali (39-41 accessibili; 42-44; 45-48) collegate tra loro; sotto fila orizzontale 34-38 (adiacenti solo in fila). Per gruppi multi-tavolo la fila in basso non è considerata adiacente alle file superiori.'],
-    ['Sala Esterna = tavoli 49-62: 7 file, ciascuna con 2 tavoli affiancati orizzontalmente.'],
-    ['Le tre sale non sono collegate tra loro nella mappa adiacenza: i gruppi multi-tavolo restano dentro la stessa sala.'],
-    [''],
-    ['PRIORITA DI RIEMPIMENTO (per tempi e ordine operativo)'],
-    ['Il sistema assegna sempre prima i posti in Sala Ballo (1-33), poi Sala Chiosco (34-48), infine Sala Esterna (49-62).'],
-    ['All\'interno della stessa zona, resta valida la logica "best-fit": minor spreco di posti (residuo minimo dopo l\'inserimento).'],
-    ['La ricerca scandisce i tavoli in ordine di priorita di zona per ridurre i passaggi e allinearsi al flusso della festa.'],
-    [''],
-    ['REGOLA 1: CAPACITA TAVOLI'],
-    ['Ogni tavolo ha 8 posti a sedere.'],
-    ['Di norma fino a 8 persone su un tavolo; se nessun tavolo ha abbastanza posti, su 2+ adiacenti.'],
-    ['Oltre 8 persone: sempre piu tavoli adiacenti (multi-tavolo).'],
-    ['Esempio: 12 persone = 2 tavoli vicini (8 + 4 posti).'],
-    [''],
-    ['REGOLA 2: TAVOLI ACCESSIBILI DISABILI'],
-    ['I tavoli 39, 40, 41 (Sala Chiosco, fila sinistra) sono contrassegnati come accessibili.'],
-    ['Se una prenotazione NON ha persone disabili, il sistema NON usa i tavoli accessibili,'],
-    ['a meno che tutti gli altri tavoli siano pieni (ultima risorsa).'],
-    ['Se una prenotazione HA persone disabili, il sistema assegna SOLO tavoli accessibili.'],
-    ['Le persone disabili assegnate a tavoli accessibili NON vengono MAI spostate'],
-    ['in tavoli non accessibili, nemmeno durante la riorganizzazione automatica.'],
-    [''],
-    ['REGOLA 3: ASSEGNAZIONE BEST-FIT E PRIORITA ZONA'],
-    ['Dopo aver rispettato la priorita Sala Ballo > Chiosco > Esterna, il sistema sceglie il tavolo con il minor numero'],
-    ['di posti residui dopo l\'inserimento. Questo riempie prima i tavoli gia parzialmente'],
-    ['occupati, evitando di sprecare tavoli vuoti per gruppi piccoli.'],
-    ['Esempio: se un tavolo ha 3 posti liberi e arriva un gruppo di 3, quello e il tavolo ideale.'],
-    [''],
-    ['REGOLA 4: PRENOTAZIONI MULTI-TAVOLO'],
-    ['Oltre 8 persone servono sempre piu tavoli adiacenti. Anche gruppi fino a 8 possono essere'],
-    ['messi su 2 (o piu) tavoli vicini se nessun tavolo singolo ha abbastanza posti liberi.'],
-    ['Quando il gruppo e piu grande di 8, il sistema cerca un blocco di tavoli adiacenti'],
-    ['(vicini tra loro) con abbastanza posti liberi totali.'],
-    ['I tavoli devono essere connessi nella mappa di adiacenza per garantire che il gruppo'],
-    ['sia seduto vicino. Il gruppo riempie i tavoli nell\'ordine scritto (1;2;3): prima fino a 8 sul primo,'],
-    ['poi sul secondo, ecc. Non si salta un tavolo pieno per sedere solo sui successivi (non sarebbero un blocco unico).'],
-    ['Se due prenotazioni risultano incompatibili, i conteggi mostrano overflow (es. 9/8): serve spostare una prenotazione.'],
-    ['Nel foglio PRENOTAZIONI, piu tavoli si scrivono con punto e virgola (es. 2;3), mai con virgola.'],
-    ['Con locale italiano, "1,2" nel foglio diventa il numero 1,2 e i posti occupati risultano sballati (es. 9/8 su un tavolo).'],
-    [''],
-    ['REGOLA 5: AUTO-RIORGANIZZAZIONE'],
-    ['Se nessun tavolo (o blocco di tavoli) ha abbastanza posti liberi, il sistema tenta'],
-    ['automaticamente di spostare prenotazioni esistenti per liberare spazio.'],
-    ['Funziona sia per prenotazioni singole che multi-tavolo:'],
-    ['- Singolo tavolo: sposta prenotazioni piccole per liberare un tavolo intero.'],
-    ['- Multi-tavolo: sposta prenotazioni (anche multi-tavolo) verso altri tavoli/blocchi'],
-    ['  per liberare un blocco adiacente adatto al nuovo gruppo.'],
-    ['- Riordino: per prenotazioni gia su piu tavoli (es. 3;4), puo cambiare l\'ordine (4;3)'],
-    ['  per ridistribuire le persone sui tavoli senza cambiare il gruppo; a volte serve un piccolo'],
-    ['  spostamento (es. 2 persone) per evitare di superare 8 posti su un tavolo.'],
-    ['Esempio: se due tavoli adiacenti sono occupati da un gruppo grande e serve liberare uno per disabili,'],
-    ['il sistema puo spostare il gruppo su altri tavoli vicini nella stessa sala.'],
-    ['Lo spostamento avviene SOLO se:'],
-    ['- Le persone da spostare trovano posto in un altro tavolo (o blocco adiacente)'],
-    ['- Le persone disabili NON vengono spostate fuori da tavoli accessibili'],
-    ['- Lo spostamento libera abbastanza posti per il nuovo gruppo'],
-    ['L\'operatore viene informato nel messaggio di conferma degli spostamenti effettuati.'],
-    [''],
-    ['REGOLA 6: OTTIMIZZAZIONE MANUALE'],
-    ['Dal menu "Ottimizza Tavoli", il sistema analizza tutti i tavoli parzialmente occupati'],
-    ['e propone di consolidare le prenotazioni per liberare tavoli interi.'],
-    ['L\'operatore puo accettare o rifiutare ogni proposta di spostamento.'],
-    [''],
-    ['REGOLA 7: VERIFICA DISPONIBILITA'],
-    ['Prima di prenotare, l\'operatore puo verificare se c\'e posto. Il sistema risponde con:'],
-    ['- VERDE: posto disponibile direttamente'],
-    ['- GIALLO: posto disponibile ottimizzando i tavoli (con spostamenti automatici)'],
-    ['- ROSSO: impossibile accettare la prenotazione'],
-    [''],
-    ['REGOLA 8: MODIFICA PRENOTAZIONE'],
-    ['Dal menu Modifica Prenotazione: prima cerca la prenotazione (per ID oppure per nome + numero persone).'],
-    ['Se nome e persone coincidono su piu prenotazioni, il sistema elenca gli ID: usa la ricerca per ID per la riga corretta.'],
-    ['Dopo la ricerca si compilano i campi (persone, telefono, disabili, note); poi conferma con Modifica.'],
-    ['Una prenotazione puo essere modificata (numero persone, telefono, disabili, note).'],
-    ['Se il numero di persone aumenta e il tavolo attuale non basta, il sistema'],
-    ['riassegna automaticamente un tavolo adeguato (o multi-tavolo se necessario).'],
-    ['Se si aggiunge la necessita di accesso disabili, il sistema sposta la prenotazione'],
-    ['in un tavolo accessibile.'],
-    [''],
-    ['NOTA: MAPPA ADIACENZA'],
-    ['L\'adiacenza segue in genere file e colonne (orizzontale nella fila, verticale tra file consecutive).'],
-    ['Eccezione Sala Chiosco: la fila in basso (34-38) è adiacente solo tra loro, non alle tre file superiori (corridoio).'],
-    ['I corridoi tra blocchi non collegano tavoli; le tre sale sono grafi separati per i blocchi multi-tavolo.'],
-  ];
-
+  var righe = righeIstruzioni_(layout_());
   var dati = righe.map(function(r) { return [r[0] || '']; });
   sheet.getRange(1, 1, dati.length, 1).setValues(dati);
 
   sheet.getRange(1, 1).setFontSize(16).setFontWeight('bold');
-  sheet.setColumnWidth(1, 700);
+  sheet.setColumnWidth(1, 760);
 
-  var titoli = [];
-  for (var ti = 0; ti < righe.length; ti++) {
+  for (var ti = 1; ti < righe.length; ti++) {
     var s = righe[ti][0] || '';
-    if (s.indexOf('REGOLA') === 0 || s.indexOf('ISTRUZIONI') === 0 || s.indexOf('PLANIMETRIA') === 0 ||
-        s.indexOf('PRIORITA') === 0 || s.indexOf('NOTA:') === 0) {
-      titoli.push(ti + 1);
+    if (/^(REGOLA|PLANIMETRIA|PRIORITA)/.test(s)) {
+      sheet.getRange(ti + 1, 1).setFontSize(13).setFontWeight('bold').setBackground('#e8eaf6');
     }
-  }
-  for (var tj = 0; tj < titoli.length; tj++) {
-    sheet.getRange(titoli[tj], 1).setFontSize(13).setFontWeight('bold').setBackground('#e8eaf6');
   }
 }
 
 // ============================================================
 // FORMATTAZIONE CONDIZIONALE
 // ============================================================
-function applicaFormattazioneCondizionale_(sheet) {
-  const range = sheet.getRange('G2:G200');
+function applicaFormattazioneCondizionale_(sheet, numTavoli) {
+  const range = sheet.getRange(2, 7, Math.max(numTavoli || 0, 200), 1);
   const regole = [];
-  regole.push(SpreadsheetApp.newConditionalFormatRule().whenTextEqualTo('Libero').setBackground('#b7e1cd').setRanges([range]).build());
-  regole.push(SpreadsheetApp.newConditionalFormatRule().whenTextEqualTo('Parziale').setBackground('#fce8b2').setRanges([range]).build());
-  regole.push(SpreadsheetApp.newConditionalFormatRule().whenTextEqualTo('Pieno').setBackground('#f4c7c3').setRanges([range]).build());
+  regole.push(SpreadsheetApp.newConditionalFormatRule().whenTextEqualTo('Libero').setBackground(COLORE_LIBERO).setRanges([range]).build());
+  regole.push(SpreadsheetApp.newConditionalFormatRule().whenTextEqualTo('Parziale').setBackground(COLORE_PARZIALE).setRanges([range]).build());
+  regole.push(SpreadsheetApp.newConditionalFormatRule().whenTextEqualTo('Pieno').setBackground(COLORE_PIENO).setRanges([range]).build());
   sheet.setConditionalFormatRules(regole);
 }
 
@@ -566,6 +391,11 @@ function formattaColonnaTavoloComeTesto_(sheetPren) {
 /**
  * Corregge celle gia salvate come numero decimale (es. 1,2 -> 1.2) e imposta testo.
  */
+/** Voce di menu: corregge celle multi-tavolo salvate per errore come decimali. */
+function riparaColonnaTavolo() {
+  riparaColonnaTavoloLocale_();
+}
+
 function riparaColonnaTavoloLocale_() {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var sheetPren = ss.getSheetByName(SHEET_PRENOTAZIONI);
@@ -621,6 +451,9 @@ function leggiTuttiIDati_() {
     }
   }
 
+  if (!sheetTavoli || !sheetPren) {
+    throw new Error('Sistema non inizializzato: configura il layout e usa Prenotazioni → Configurazione → Inizializza sistema.');
+  }
   const numTavoli = sheetTavoli.getLastRow() - 1;
   const tavoli = numTavoli > 0 ? sheetTavoli.getRange(2, 1, numTavoli, 7).getValues() : [];
 
@@ -634,7 +467,7 @@ function leggiTuttiIDati_() {
 // CALCOLO OCCUPAZIONE IN MEMORIA
 // Ordine = ordine delle RIGHE nel foglio (ID crescente): prima arrivata, prima servita.
 // Multi-tavolo: percorso sequenziale nella lista salvata (es. 1;2;3). Ogni tavolo
-// riceve fino a 8 persone del gruppo in ordine; non si "salta" un tavolo pieno per
+// riceve persone del gruppo fino alla propria capienza, in ordine; non si "salta" un tavolo pieno per
 // mettere gli altri dopo (romperebbe l'adiacenza). Se un tavolo e gia pieno ma
 // servono ancora posti, l'overflow va su quel tavolo (es. 9/8) cosi si vede il conflitto.
 // ============================================================
@@ -648,8 +481,9 @@ function distribuisciMultiRigidoConOverflow_(listaTavoli, persone, occupazione) 
     var tid = listaTavoli[t];
     if (r <= 0) break;
     var gia = occupazione[tid] || 0;
-    var free = POSTI_PER_TAVOLO - gia;
-    var want = Math.min(r, POSTI_PER_TAVOLO);
+    var cap = capacitaTavolo_(tid);
+    var free = cap - gia;
+    var want = Math.min(r, cap);
     if (free <= 0) {
       occupazione[tid] = gia + r;
       r = 0;
@@ -675,7 +509,7 @@ function puoCollocareMultitavolo_(numPersone, listaTavoliOrdinata, occupazione) 
   for (var t = 0; t < listaTavoliOrdinata.length; t++) {
     var tid = listaTavoliOrdinata[t];
     var gia = occupazione[tid] || 0;
-    var free = POSTI_PER_TAVOLO - gia;
+    var free = capacitaTavolo_(tid) - gia;
     if (free <= 0) return false;
     if (r <= 0) return false;
     var take = Math.min(r, free);
@@ -733,7 +567,7 @@ function aggiornaStatoTavoli_(sheetTavoli, tavoli, occupazione) {
 }
 
 // ============================================================
-// TROVA MIGLIOR TAVOLO SINGOLO - Best-fit (per <= 8 persone)
+// TROVA MIGLIOR TAVOLO SINGOLO - Best-fit (gruppi che entrano in un tavolo)
 // ============================================================
 function trovaMigliorTavolo_(tavoli, occupazione, numPersone, necessitaAccessibile) {
   var candidati = [];
@@ -771,11 +605,11 @@ function trovaMigliorTavolo_(tavoli, occupazione, numPersone, necessitaAccessibi
 // TROVA TAVOLI MULTIPLI ADIACENTI
 //
 // Cerca un blocco connesso con posti liberi >= numPersone.
-// Prova piu dimensioni k: da ceil(N/8) fino a min(nTavoli, N), cosi
-// gruppi <=8 possono usare 2+ tavoli vicini se nessuno ha abbastanza posti.
+// Prova piu dimensioni k: da ceil(N/capienza max) fino a min(nTavoli, N), cosi
+// anche gruppi piccoli possono usare 2+ tavoli vicini se nessuno ha abbastanza posti.
 // ============================================================
 function trovaTavoliMultipli_(tavoli, occupazione, numPersone, necessitaAccessibile) {
-  var kMin = Math.max(1, Math.ceil(numPersone / POSTI_PER_TAVOLO));
+  var kMin = Math.max(1, Math.ceil(numPersone / maxPostiTavolo_()));
   var kMax = Math.min(tavoli.length, numPersone);
   var blocchi = [];
   for (var k = kMin; k <= kMax; k++) {
@@ -868,7 +702,7 @@ function trovaBlocchi_(nodo, percorso, infoTavoli, target, risultati) {
     return;
   }
 
-  var adiacenti = ADIACENZA_TAVOLI[nodo] || [];
+  var adiacenti = adiacenzaTavolo_(nodo);
   for (var i = 0; i < adiacenti.length; i++) {
     var vicino = adiacenti[i];
     if (!infoTavoli[vicino]) continue;
@@ -1007,7 +841,7 @@ function tentaRiorganizzazioneAvanzata_(tavoli, prenotazioni, occupazione, perso
 }
 
 // ============================================================
-// AUTO-RIORGANIZZAZIONE (per singolo tavolo, <= 8 persone)
+// AUTO-RIORGANIZZAZIONE (per singolo tavolo)
 // ============================================================
 function tentaRiorganizzazione_(tavoli, prenotazioni, occupazione, personeRichieste, necessitaAccessibile) {
   var prenotazioniPerTavolo = {};
@@ -1036,7 +870,7 @@ function tentaRiorganizzazione_(tavoli, prenotazioni, occupazione, personeRichie
     if (postiTotali < personeRichieste) continue;
 
     candidatiSvuotamento.push({
-      tavolo: numTavolo, zona: riga[0], occupati: occ,
+      tavolo: numTavolo, zona: riga[0], occupati: occ, postiTotali: postiTotali,
       daLiberare: personeRichieste - (postiTotali - occ),
       accessibile: accessibile,
       prenotazioni: prenotazioniPerTavolo[numTavolo] || []
@@ -1049,7 +883,7 @@ function tentaRiorganizzazione_(tavoli, prenotazioni, occupazione, personeRichie
     var candidato = candidatiSvuotamento[c];
     if (candidato.daLiberare <= 0) {
       return {
-        tavolo: { tavolo: candidato.tavolo, zona: candidato.zona, postiLiberi: POSTI_PER_TAVOLO - candidato.occupati },
+        tavolo: { tavolo: candidato.tavolo, zona: candidato.zona, postiLiberi: candidato.postiTotali - candidato.occupati },
         spostamenti: []
       };
     }
@@ -1120,7 +954,7 @@ function tentaRiorganizzazione_(tavoli, prenotazioni, occupazione, personeRichie
 // liberare un blocco adiacente adatto.
 // ============================================================
 function tentaRiorganizzazioneMulti_(tavoli, prenotazioni, occupazione, personeRichieste, necessitaAccessibile) {
-  var kMin = Math.max(1, Math.ceil(personeRichieste / POSTI_PER_TAVOLO));
+  var kMin = Math.max(1, Math.ceil(personeRichieste / maxPostiTavolo_()));
   var infoTavoli = {};
   for (var i = 0; i < tavoli.length; i++) {
     infoTavoli[tavoli[i][1]] = {
@@ -1208,7 +1042,7 @@ function tentaRiorganizzazioneMulti_(tavoli, prenotazioni, occupazione, personeR
     for (var ri = 0; ri < daRicollocare.length; ri++) {
       var restanti = daRicollocare[ri].persone;
       for (var t = 0; t < daRicollocare[ri].tavoli.length; t++) {
-        var rimossi = Math.min(restanti, POSTI_PER_TAVOLO);
+        var rimossi = Math.min(restanti, capacitaTavolo_(daRicollocare[ri].tavoli[t]));
         occSimulata[daRicollocare[ri].tavoli[t]] = Math.max(0, (occSimulata[daRicollocare[ri].tavoli[t]] || 0) - rimossi);
         restanti -= rimossi;
       }
@@ -1240,7 +1074,7 @@ function tentaRiorganizzazioneMulti_(tavoli, prenotazioni, occupazione, personeR
       var trovato = false;
       var labelDa = etichettaTavoliVisiva_(pren.tavoli);
 
-      if (pren.persone <= POSTI_PER_TAVOLO) {
+      if (pren.persone <= maxPostiTavolo_()) {
         // Cerca un singolo tavolo
         var migliorTav = null;
         var migliorRes = Infinity;
@@ -1278,7 +1112,7 @@ function tentaRiorganizzazioneMulti_(tavoli, prenotazioni, occupazione, personeR
           });
           var restP = pren.persone;
           for (var t = 0; t < nuovoBlocco.tavoli.length; t++) {
-            var spazio = POSTI_PER_TAVOLO - (occDopoNuova[nuovoBlocco.tavoli[t]] || 0);
+            var spazio = capacitaTavolo_(nuovoBlocco.tavoli[t]) - (occDopoNuova[nuovoBlocco.tavoli[t]] || 0);
             var assP = Math.min(restP, spazio);
             occDopoNuova[nuovoBlocco.tavoli[t]] = (occDopoNuova[nuovoBlocco.tavoli[t]] || 0) + assP;
             restP -= assP;
@@ -1318,10 +1152,10 @@ function applicaSpostamenti_(sheetPren, prenotazioni, spostamenti) {
 }
 
 /**
- * Stato festa in memoria per test / tooling: stessi array del foglio TAVOLI e PRENOTAZIONI.
+ * Stato in memoria per test / tooling: stessi array dei fogli TAVOLI e PRENOTAZIONI, dal layout attivo.
  */
-function creaStatoFestaVuoto_() {
-  var tavoli = generaRigheTavoliFesta_().map(function(r) { return r.slice(); });
+function creaStatoVuoto_() {
+  var tavoli = generaRigheTavoli_().map(function(r) { return r.slice(); });
   return { tavoli: tavoli, prenotazioni: [] };
 }
 
@@ -1341,7 +1175,7 @@ function risolviAssegnazioneNuovaPrenotazione_(tavoli, prenotazioni, persone, di
     aggiornaRigheTavoliDaOccupazione_(tavoli, occupazione);
   }
 
-  if (persone <= POSTI_PER_TAVOLO) {
+  if (persone <= maxPostiTavolo_()) {
     var tavolo = trovaMigliorTavolo_(tavoli, occupazione, persone, necessitaAccessibile);
     var bloccoPiccolo = null;
 
@@ -1813,7 +1647,7 @@ function modificaPrenotazioneInMemoria_(stato, id, nuovePersone, disabili, note,
   var vecchiTavoli = parseTavoli_(vecchioTavolo);
   var occSenza = calcolaOccupazioneSenza_(stato.prenotazioni, rigaPren);
 
-  if (nuovePersone <= POSTI_PER_TAVOLO && vecchiTavoli.length === 1) {
+  if (nuovePersone <= maxPostiTavolo_() && vecchiTavoli.length === 1) {
     var liberiVecchio = stato.tavoli.reduce(function(lib, t) {
       if (t[1] === vecchiTavoli[0]) return t[2] - (occSenza[t[1]] || 0);
       return lib;
@@ -1826,14 +1660,14 @@ function modificaPrenotazioneInMemoria_(stato, id, nuovePersone, disabili, note,
 
     if (liberiVecchio < nuovePersone) serveCambioTavolo = true;
     if (necessitaAccessibile && !vecchioAccessibile) serveCambioTavolo = true;
-  } else if (nuovePersone > POSTI_PER_TAVOLO || vecchiTavoli.length > 1) {
+  } else if (nuovePersone > maxPostiTavolo_() || vecchiTavoli.length > 1) {
     serveCambioTavolo = true;
   }
 
   var notaSpostamenti = '';
 
   if (serveCambioTavolo) {
-    if (nuovePersone <= POSTI_PER_TAVOLO) {
+    if (nuovePersone <= maxPostiTavolo_()) {
       var nuovoTavolo = trovaMigliorTavolo_(stato.tavoli, occSenza, nuovePersone, necessitaAccessibile);
       var bloccoPiccoloM = null;
       if (!nuovoTavolo) {
@@ -2341,7 +2175,7 @@ function ottimizzaTavoli() {
 
     for (var j = parziali.length - 1; j > i; j--) {
       var dest = parziali[j];
-      var liberiDest = POSTI_PER_TAVOLO - (occupazioneSim[dest.numero] || 0);
+      var liberiDest = capacitaTavolo_(dest.numero) - (occupazioneSim[dest.numero] || 0);
       var occSorgente = occupazioneSim[sorgente.numero] || 0;
 
       if (liberiDest >= occSorgente) {
@@ -2396,6 +2230,7 @@ function aggiornaDashboard() {
   if (!sheetDash) sheetDash = ss.insertSheet(SHEET_DASHBOARD, 0);
 
   var sheetTavoli = ss.getSheetByName(SHEET_TAVOLI);
+  if (!sheetTavoli) return;
   var numTavoli = sheetTavoli.getLastRow() - 1;
   if (numTavoli <= 0) return;
 
@@ -2417,9 +2252,9 @@ function aggiornaDashboard() {
   var contenuto = [];
   var formattazione = [];
 
-  contenuto.push(['GESTIONE PRENOTAZIONI - FESTA (62 tavoli)', '', '', '']);
+  contenuto.push(['GESTIONE PRENOTAZIONI - ' + nomeEvento_().toUpperCase() + ' (' + datiTavoli.length + ' tavoli)', '', '', '']);
   formattazione.push({ riga: 0, col: 0, size: 18, bold: true, bg: null, color: null });
-  contenuto.push(['Aggiornato: ' + Utilities.formatDate(new Date(), 'Europe/Rome', 'dd/MM/yyyy HH:mm'), '', '', '']);
+  contenuto.push(['Aggiornato: ' + Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'dd/MM/yyyy HH:mm'), '', '', '']);
   formattazione.push({ riga: 1, col: 0, size: 10, bold: false, bg: null, color: '#666666' });
   contenuto.push(['', '', '', '']);
   contenuto.push(['RIEPILOGO', '', '', '']);
@@ -2454,6 +2289,27 @@ function aggiornaDashboard() {
     }
   }
 
+  // Dettaglio per sala (nell'ordine di riempimento)
+  var perSala = {};
+  var ordineSale = [];
+  for (var si = 0; si < datiTavoli.length; si++) {
+    var z = datiTavoli[si][0];
+    if (!perSala[z]) { perSala[z] = { tavoli: 0, totali: 0, liberi: 0, pieni: 0 }; ordineSale.push(z); }
+    perSala[z].tavoli++;
+    perSala[z].totali += datiTavoli[si][2];
+    perSala[z].liberi += datiTavoli[si][4];
+    if (datiTavoli[si][6] === 'Pieno') perSala[z].pieni++;
+  }
+  contenuto.push(['', '', '', '']);
+  contenuto.push(['DETTAGLIO PER SALA', '', '', '']);
+  formattazione.push({ riga: contenuto.length - 1, col: 0, size: 14, bold: true, bg: null, color: null });
+  contenuto.push(['Sala', 'Posti liberi / totali', 'Tavoli pieni', 'Tavoli']);
+  for (var hc = 0; hc < 4; hc++) formattazione.push({ riga: contenuto.length - 1, col: hc, size: 12, bold: true, bg: '#e8eaf6', color: null });
+  for (var oi = 0; oi < ordineSale.length; oi++) {
+    var ps = perSala[ordineSale[oi]];
+    contenuto.push([ordineSale[oi], ps.liberi + ' / ' + ps.totali, ps.pieni, ps.tavoli]);
+  }
+
   sheetDash.clear();
   sheetDash.getRange(1, 1, contenuto.length, 4).setValues(contenuto).setFontSize(13);
   for (var fi = 0; fi < formattazione.length; fi++) {
@@ -2471,8 +2327,38 @@ function aggiornaDashboard() {
 }
 
 // ============================================================
-// PLANIMETRIA VISIVA (layout: Ballo sx | corridoio | Ballo dx; Chiosco; Esterna)
+// PLANIMETRIA VISIVA (disegnata dalle coordinate del foglio LAYOUT)
+// Ogni cella della griglia di una sala diventa un riquadro di 3 righe x 2 colonne;
+// le sale sono disegnate una sotto l'altra in ordine di priorità.
 // ============================================================
+var PLAN_ALTEZZA_TAVOLO = 3;
+var PLAN_LARGHEZZA_TAVOLO = 2;
+var PLAN_RIGA_INIZIO = 4;
+
+/** Posizioni dei tavoli sul foglio PLANIMETRIA: { celle: [{tavolo, row, col}], titoli: [{row, testo}], righe, colonne }. */
+function mappaPlanimetria_(layout) {
+  layout = layout || layout_();
+  var celle = [];
+  var titoli = [];
+  var y = PLAN_RIGA_INIZIO;
+  var colonne = 4;
+  layout.sale.forEach(function(s) {
+    titoli.push({ row: y, testo: descrizioneSala_(s) });
+    var top = y + 1;
+    s.tavoli.forEach(function(num) {
+      var t = layout.perNumero[num];
+      celle.push({
+        tavolo: num,
+        row: top + (t.riga - 1) * PLAN_ALTEZZA_TAVOLO,
+        col: 1 + (t.colonna - 1) * PLAN_LARGHEZZA_TAVOLO
+      });
+    });
+    if (s.colonne * PLAN_LARGHEZZA_TAVOLO > colonne) colonne = s.colonne * PLAN_LARGHEZZA_TAVOLO;
+    y = top + s.righe * PLAN_ALTEZZA_TAVOLO + 1;
+  });
+  return { celle: celle, titoli: titoli, righe: y + 1, colonne: colonne };
+}
+
 function aggiornaPlanimetria() {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var sheet = ss.getSheetByName(SHEET_PLANIMETRIA);
@@ -2480,9 +2366,13 @@ function aggiornaPlanimetria() {
 
   var sheetTavoli = ss.getSheetByName(SHEET_TAVOLI);
   var sheetPren = ss.getSheetByName(SHEET_PRENOTAZIONI);
+  if (!sheetTavoli || !sheetPren) return;
 
   var numTavoli = sheetTavoli.getLastRow() - 1;
   if (numTavoli <= 0) return;
+
+  var layout = layout_();
+  var mappa = mappaPlanimetria_(layout);
 
   var datiTavoli = sheetTavoli.getRange(2, 1, numTavoli, 7).getValues();
   var numPren = sheetPren.getLastRow() - 1;
@@ -2505,49 +2395,44 @@ function aggiornaPlanimetria() {
     statoTavoli[rowT[1]] = { occupati: rowT[3], liberi: rowT[4], totali: rowT[2], stato: rowT[6], accessibile: rowT[5] === 'Si' };
   }
 
+  // Spazio sufficiente per il disegno (un layout grande può superare le 26 colonne di default).
+  if (sheet.getMaxColumns() < mappa.colonne) sheet.insertColumnsAfter(sheet.getMaxColumns(), mappa.colonne - sheet.getMaxColumns());
+  if (sheet.getMaxRows() < mappa.righe) sheet.insertRowsAfter(sheet.getMaxRows(), mappa.righe - sheet.getMaxRows());
+
+  sheet.getRange(1, 1, sheet.getMaxRows(), sheet.getMaxColumns()).breakApart();
   sheet.clear();
-
-  // Nessun loop setColumnWidth: in alcuni fogli/ambienti puo generare "Queste colonne sono fuori dai limiti".
-  // Larghezze opzionali solo prime colonne (100-1000 px).
   try {
-    for (var cw = 1; cw <= 22; cw++) sheet.setColumnWidth(cw, 110);
-  } catch (eW) {}
+    sheet.setColumnWidths(1, mappa.colonne, 110);
+    sheet.setRowHeights(1, mappa.righe, 22);
+  } catch (eDim) {}
 
-  sheet.getRange('A1').setValue('PLANIMETRIA TAVOLI - FESTA').setFontSize(14).setFontWeight('bold');
+  sheet.getRange('A1').setValue('PLANIMETRIA TAVOLI - ' + layout.evento.toUpperCase()).setFontSize(14).setFontWeight('bold');
   sheet.getRange('A2:D2').setValues([['Legenda:', 'Libero', 'Parziale', 'Pieno']]).setFontWeight('bold');
-  sheet.getRange('B2').setBackground('#b7e1cd');
-  sheet.getRange('C2').setBackground('#fce8b2');
-  sheet.getRange('D2').setBackground('#f4c7c3');
+  sheet.getRange('B2').setBackground(COLORE_LIBERO);
+  sheet.getRange('C2').setBackground(COLORE_PARZIALE);
+  sheet.getRange('D2').setBackground(COLORE_PIENO);
+  if (layout.accessibili.length) sheet.getRange('E2').setValue('♿ = tavolo accessibile').setFontColor('#666666');
 
-  sheet.getRange('A3').setValue('Sala Ballo (blocco sx: 6x3 tavoli | corridoio col. G | blocco dx: 3+3+2+2+2+3)').setFontWeight('bold');
-  sheet.getRange('A22').setValue('Sala Chiosco (tre file verticali 3 | · | 3 | · | 4; riga vuota; fila 5 orizzontale sotto)').setFontWeight('bold');
-  sheet.getRange('A40').setValue('Sala Esterna (7 file x 2 tavoli, prime colonne)').setFontWeight('bold');
-
-  var maxRow = 65;
-  for (var rr = 1; rr <= maxRow; rr++) {
-    try {
-      sheet.setRowHeight(rr, 22);
-    } catch (eR) {}
+  for (var ti = 0; ti < mappa.titoli.length; ti++) {
+    sheet.getRange(mappa.titoli[ti].row, 1).setValue(mappa.titoli[ti].testo).setFontWeight('bold');
   }
 
-  for (var mi = 0; mi < MAPPA_TAVOLI.length; mi++) {
-    var m = MAPPA_TAVOLI[mi];
+  for (var mi = 0; mi < mappa.celle.length; mi++) {
+    var m = mappa.celle[mi];
     var st = statoTavoli[m.tavolo];
     if (!st) continue;
-    var rng = sheet.getRange(rangeA1FromDims_(m.row, m.col, 3, 2));
+    var rng = sheet.getRange(rangeA1FromDims_(m.row, m.col, PLAN_ALTEZZA_TAVOLO, PLAN_LARGHEZZA_TAVOLO));
     rng.merge();
     var label = 'T.' + m.tavolo;
-    if (st.accessibile) label += ' \u267F';
+    if (st.accessibile) label += ' ♿';
     var nomi = nomiPerTavolo[m.tavolo] || [];
     var testo = label + '\n' + st.occupati + '/' + st.totali + ' occ. · ' + st.liberi + ' liberi\n' + (nomi.length ? nomi.join(', ') : '(vuoto)');
     rng.setValue(testo).setWrap(true).setVerticalAlignment('middle').setHorizontalAlignment('center').setFontSize(9);
-    var bg = '#b7e1cd';
-    if (st.stato === 'Parziale') bg = '#fce8b2';
-    if (st.stato === 'Pieno') bg = '#f4c7c3';
+    var bg = COLORE_LIBERO;
+    if (st.stato === 'Parziale') bg = COLORE_PARZIALE;
+    if (st.stato === 'Pieno') bg = COLORE_PIENO;
     rng.setBackground(bg).setBorder(true, true, true, true, false, false, '#333333', SpreadsheetApp.BorderStyle.SOLID);
   }
-
-  sheet.getRange('A' + maxRow).setValue('\u267F = tavolo accessibile (Chiosco: fila verticale sinistra 39-41)').setFontSize(9).setFontColor('#666');
 
   SpreadsheetApp.flush();
 }
@@ -2560,7 +2445,7 @@ function verificaDisponibilita(persone, disabili) {
   var occupazione = calcolaOccupazioneMappa_(dati.prenotazioni);
   var necessitaAccessibile = (disabili === 'Si');
 
-  if (persone <= POSTI_PER_TAVOLO) {
+  if (persone <= maxPostiTavolo_()) {
     var tavolo = trovaMigliorTavolo_(dati.tavoli, occupazione, persone, necessitaAccessibile);
     if (tavolo) {
       return { esito: 'diretto', messaggio: 'Posto disponibile! Tavolo ' + tavolo.tavolo + ' (' + tavolo.zona + '), ' + tavolo.postiLiberi + ' posti liberi.' };
@@ -2676,7 +2561,7 @@ function cercaPrenotazione(nome, persone) {
     if (persone > 0 && p[3] !== persone) continue;
 
     var dataStr = '';
-    if (p[7] instanceof Date) { dataStr = Utilities.formatDate(p[7], 'Europe/Rome', 'dd/MM/yyyy HH:mm'); }
+    if (p[7] instanceof Date) { dataStr = Utilities.formatDate(p[7], Session.getScriptTimeZone(), 'dd/MM/yyyy HH:mm'); }
     else { dataStr = String(p[7]); }
 
     risultati.push({ id: p[0], nome: p[1], telefono: p[2], persone: p[3], tavolo: p[5], zona: p[6], data: dataStr, note: p[9] || '' });

@@ -4,14 +4,16 @@
 
 var TG_PREFISSO_NOTE_ = 'Test guidato';
 
-/** Inserisce ripetutamente prenotazioni da 8 persone fino a errore (capienza / non riorganizzabile). */
+/** Inserisce ripetutamente prenotazioni pari alla capienza massima di un tavolo fino a errore (capienza / non riorganizzabile). */
 function testGuidatoBatchRiempiFinoAPieno_() {
+  var cap = maxPostiTavolo_();
+  var limite = layout_().tavoli.length * 2 + 20;
   var aggiunte = 0;
   var ultimoOk = '';
   var k;
-  for (k = 0; k < 400; k++) {
+  for (k = 0; k < limite; k++) {
     try {
-      ultimoOk = aggiungiPrenotazione('TG Fill ' + (aggiunte + 1), String(7770000 + aggiunte), 8, 'No', TG_PREFISSO_NOTE_ + ' batch');
+      ultimoOk = aggiungiPrenotazione('TG Fill ' + (aggiunte + 1), String(7770000 + aggiunte), cap, 'No', TG_PREFISSO_NOTE_ + ' batch');
       aggiunte++;
     } catch (e) {
       focusFoglioPlanimetria_();
@@ -19,7 +21,7 @@ function testGuidatoBatchRiempiFinoAPieno_() {
         messaggio:
           'Inserite ' +
           aggiunte +
-          ' prenotazioni da 8 persone. Stop: ' +
+          ' prenotazioni da ' + cap + ' persone. Stop: ' +
           e.message,
         nuovoId: null
       };
@@ -46,7 +48,7 @@ function getElencoScenariGuidato() {
     {
       id: 'inserimenti_completo',
       titolo: '1 — Solo inserimenti fino al “completo”',
-      desc: 'Pochi passi guidati, poi un unico passaggio che inserisce molte prenotazioni da 8 persone fino a esaurire i posti.'
+      desc: 'Pochi passi guidati, poi un unico passaggio che inserisce molte prenotazioni grandi fino a esaurire i posti.'
     },
     {
       id: 'inserimenti_modifiche',
@@ -67,13 +69,17 @@ function getElencoScenariGuidato() {
       id: 'finale_libero',
       titolo: '5 — FINALE: azioni libere (random)',
       desc:
-        'Cinque azioni su richiesta: inserimento 1–8 o oltre 8 persone (senza disabili), modifica o cancellazione casuali su prenotazioni create qui; Fine per chiudere. Etichetta dopo ogni click.'
+        'Azioni su richiesta: inserimento di gruppi piccoli o grandi (senza disabili), modifica o cancellazione casuali su prenotazioni create qui; Fine per chiudere. Etichetta dopo ogni click.'
     }
   ];
 }
 
 function getTestGuidatoPassiScenario_(scenarioId) {
   var n = TG_PREFISSO_NOTE_;
+  var layout = layout_();
+  var cap = layout.maxPosti;
+  var sala1 = layout.sale[0].nome;
+  var accessibili = layout.accessibili.length ? 'tavolo accessibile (' + intervalliTavoli_(layout.accessibili) + ')' : 'nessun tavolo accessibile configurato: atteso errore';
 
   if (scenarioId === 'inserimenti_completo') {
     return [
@@ -88,13 +94,13 @@ function getTestGuidatoPassiScenario_(scenarioId) {
         tipo: 'info',
         titolo: 'Riempimento massivo (in arrivo)',
         testo:
-          'Il passo successivo può richiedere <b>decine di secondi o 1–2 minuti</b>: il sistema aggiungerà in automatico prenotazioni da <b>8 persone</b> finché non restano più posti utilizzabili.',
+          'Il passo successivo può richiedere <b>decine di secondi o 1–2 minuti</b>: il sistema aggiungerà in automatico prenotazioni da <b>' + cap + ' persone</b> finché non restano più posti utilizzabili.',
         verifica: 'Non chiudere la sidebar durante l’operazione.'
       },
       {
         tipo: 'batchRiempi',
         titolo: 'Esecuzione — riempimento fino a esaurimento',
-        testo: 'Vengono create in sequenza prenotazioni <b>TG Fill N</b> da 8 persone ciascuna.',
+        testo: 'Vengono create in sequenza prenotazioni <b>TG Fill N</b> da ' + cap + ' persone ciascuna.',
         verifica: 'I tavoli passano a giallo/rosso; a fine messaggio compare il motivo di stop (capienza).'
       },
       {
@@ -123,7 +129,7 @@ function getTestGuidatoPassiScenario_(scenarioId) {
         persone: 2,
         disabili: 'No',
         note: n,
-        verifica: 'Sala Ballo: tavolo parziale 2/8.'
+        verifica: sala1 + ': un tavolo parziale con 2 persone.'
       },
       {
         tipo: 'aggiungi',
@@ -134,7 +140,7 @@ function getTestGuidatoPassiScenario_(scenarioId) {
         persone: 3,
         disabili: 'No',
         note: n,
-        verifica: 'Secondo tavolo occupato in Ballo (ordine di priorità zona).'
+        verifica: 'Secondo tavolo occupato in ' + sala1 + ' (ordine di priorità delle sale).'
       },
       {
         tipo: 'aggiungi',
@@ -155,17 +161,17 @@ function getTestGuidatoPassiScenario_(scenarioId) {
         nuovePersone: 5,
         disabili: 'No',
         note: n,
-        verifica: 'Conteggio 5/8 sul tavolo della prima prenotazione o messaggio di spostamento.'
+        verifica: 'Conteggio 5 sul tavolo della prima prenotazione o messaggio di spostamento.'
       },
       {
         tipo: 'modifica',
         titolo: 'Modifica — disabili sull’ultima',
-        testo: 'Ultima prenotazione: imposta <b>disabili Sì</b> (2 persone). Atteso: tavolo accessibile 39–41 se possibile.',
+        testo: 'Ultima prenotazione: imposta <b>disabili Sì</b> (2 persone). Atteso: ' + accessibili + '.',
         idFonte: 'ultimo',
         nuovePersone: 2,
         disabili: 'Si',
         note: n,
-        verifica: 'Tavolo 39, 40 o 41 con simbolo accessibilità; eventuale spostamento da conferma.'
+        verifica: 'Tavolo con simbolo accessibilità; eventuale spostamento indicato nel messaggio.'
       },
       {
         tipo: 'info',
@@ -260,7 +266,7 @@ function getTestGuidatoPassiScenario_(scenarioId) {
         persone: 2,
         disabili: 'No',
         note: n,
-        verifica: 'Primo tavolo in Ballo.'
+        verifica: 'Primo tavolo in ' + sala1 + '.'
       },
       {
         tipo: 'aggiungi',
@@ -293,13 +299,13 @@ function getTestGuidatoPassiScenario_(scenarioId) {
       {
         tipo: 'info',
         titolo: 'Prima del riempimento totale',
-        testo: 'Il passo successivo esegue il <b>batch</b> (molte aggiunte da 8 persone). Può richiedere più di un minuto.',
+        testo: 'Il passo successivo esegue il <b>batch</b> (molte aggiunte da ' + cap + ' persone). Può richiedere più di un minuto.',
         verifica: 'Salva il foglio se necessario; non chiudere la sidebar durante il batch.'
       },
       {
         tipo: 'batchRiempi',
         titolo: 'Riempimento fino a esaurimento',
-        testo: 'Prenotazioni <b>TG Fill N</b> da 8 persone fino a stop per capienza.',
+        testo: 'Prenotazioni <b>TG Fill N</b> da ' + cap + ' persone fino a stop per capienza.',
         verifica: 'Planimetria sempre più satura; messaggio finale con conteggio inserimenti.'
       },
       {
@@ -359,9 +365,10 @@ function testGuidatoEseguiAzioneFinale(azione, contesto) {
   contesto = contesto || {};
   var ids = contesto.ids || [];
   var note = TG_PREFISSO_NOTE_ + ' FINALE';
+  var cap = maxPostiTavolo_();
 
   if (azione === 'add1_8') {
-    var p1 = 1 + Math.floor(Math.random() * 8);
+    var p1 = 1 + Math.floor(Math.random() * cap);
     var nome1 = 'TG Fin ' + Utilities.getUuid().slice(0, 8);
     var tel1 = '997' + ('0000000' + Math.floor(Math.random() * 10000000)).slice(-7);
     var msg1 = aggiungiPrenotazione(nome1, tel1, p1, 'No', note);
@@ -370,13 +377,13 @@ function testGuidatoEseguiAzioneFinale(azione, contesto) {
     focusFoglioPlanimetria_();
     return {
       messaggio: msg1,
-      messaggioEtichetta: 'Inserimento tavolo da ' + p1 + ' persone (random 1–8)',
+      messaggioEtichetta: 'Inserimento gruppo da ' + p1 + ' persone (random 1–' + cap + ')',
       nuovoId: nuovo1
     };
   }
 
   if (azione === 'add9plus') {
-    var p2 = 9 + Math.floor(Math.random() * 16);
+    var p2 = cap + 1 + Math.floor(Math.random() * cap * 2);
     var nome2 = 'TG Fin+ ' + Utilities.getUuid().slice(0, 8);
     var tel2 = '998' + ('0000000' + Math.floor(Math.random() * 10000000)).slice(-7);
     var msg2 = aggiungiPrenotazione(nome2, tel2, p2, 'No', note);
@@ -385,7 +392,7 @@ function testGuidatoEseguiAzioneFinale(azione, contesto) {
     focusFoglioPlanimetria_();
     return {
       messaggio: msg2,
-      messaggioEtichetta: 'Inserimento tavolo da ' + p2 + ' persone (>8, random)',
+      messaggioEtichetta: 'Inserimento gruppo da ' + p2 + ' persone (oltre ' + cap + ', random)',
       nuovoId: nuovo2
     };
   }
@@ -400,7 +407,7 @@ function testGuidatoEseguiAzioneFinale(azione, contesto) {
     var nuoveP;
     var tent;
     for (tent = 0; tent < 12; tent++) {
-      nuoveP = 1 + Math.floor(Math.random() * 24);
+      nuoveP = 1 + Math.floor(Math.random() * cap * 3);
       if (nuoveP !== attuale) break;
     }
     var msgM = modificaPrenotazione(sceltaM.id, nuoveP, 'No', note);
@@ -574,8 +581,8 @@ function getHtmlTestGuidato_() {
     + '  h += "<div class=\\"verifica\\"><strong>Cosa controllare sulla planimetria</strong>" + p.verifica + "</div>";'
     + '  h += "<p class=\\"meta\\" style=\\"margin-top:10px\\"><b>Ultima azione</b></p>";'
     + '  h += "<div id=\\"lblFinale\\" class=\\"esito\\" style=\\"max-height:200px;border:1px solid #c8e6c9;padding:8px;border-radius:6px;background:#fafafa\\"></div></div>";'
-    + '  h += "<button type=\\"button\\" class=\\"btn-go\\" id=\\"tgFinAdd18\\">Inserimento tavolo 1–8 persone (random)</button>";'
-    + '  h += "<button type=\\"button\\" class=\\"btn-go\\" id=\\"tgFinAdd9\\">Inserimento tavolo oltre 8 persone (random)</button>";'
+    + '  h += "<button type=\\"button\\" class=\\"btn-go\\" id=\\"tgFinAdd18\\">Inserimento gruppo piccolo (random)</button>";'
+    + '  h += "<button type=\\"button\\" class=\\"btn-go\\" id=\\"tgFinAdd9\\">Inserimento gruppo grande, più tavoli (random)</button>";'
     + '  h += "<button type=\\"button\\" class=\\"btn-go\\" id=\\"tgFinMod\\">Modifica prenotazione (numeri random)</button>";'
     + '  h += "<button type=\\"button\\" class=\\"btn-go\\" id=\\"tgFinCan\\">Cancellazione prenotazione (random)</button>";'
     + '  h += "<button type=\\"button\\" class=\\"btn-back\\" id=\\"tgFinEnd\\">Fine</button>";'

@@ -1,0 +1,13 @@
+# clasp (contiene lo scriptId del tuo progetto)
+.clasp.json
+.clasprc.json
+
+# Node
+node_modules/
+
+# Sistema operativo / editor
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
